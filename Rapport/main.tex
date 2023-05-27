@@ -1,0 +1,190 @@
+\documentclass[12pt]{report}
+\usepackage[a4paper]{geometry}
+\usepackage[myheadings]{fullpage}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\usepackage[font=small, labelfont=bf]{caption}
+\usepackage{fourier}
+\usepackage{sectsty}
+ \usepackage[french]{babel}
+ \usepackage[hidelinks]{hyperref} 
+
+\newcommand{\HRule}[1]{\rule{\linewidth}{#1}}
+
+\pagestyle{fancy}
+\setlength\headheight{15pt}
+
+\begin{document}
+\title{ \normalsize \textsc{\textbf{Rapport de projet}}
+		\\ [2.0cm]
+		\HRule{0.5pt} \\
+		\LARGE \textbf{\uppercase{Infrastructure pour certification de diplômes }}
+		\HRule{2pt} \\ [0.5cm]
+		\normalsize  \vspace*{5\baselineskip}}
+
+\date{\textbf{31 mai 2023}}
+
+\author{
+         Étudiante : \\
+		Denane Louiza\\
+		\\
+         Encadrant : Pablo Rauzy \\
+        \\
+         Licence3 Informatique et Vidéoludisme\\
+ }
+
+\maketitle
+\fancyhead[L]{PKI pour certification de diplômes :}
+
+\newpage
+
+\chapter*{Infrastructure de certification de diplômes: Rapport de projet} 
+\section*{1. Environnement de travail : } 
+L'intégralité du code source est regroupée dans un seul fichier \textbf{main.py} \\
+La boite à outils de chiffrement \textbf{OpenSSL} est requise ; On utilisera la bibliothèque \textbf{libcrypto} pour nous fournir une implémentation des algorithmes cryptographiques nécessaires à la gestion de notre PKI. \\
+Les certificats créés sont stockés dans le dossier\textbf{PKI/certs}, leurs clés privées dans le \textbf{ PKI/Private}. \\  
+Une base de donnée \textbf{<index.txt>} se créera juste après la création du premier diplôme, et est mise à jour après chaque modification. \\
+Voici un exemple de l'exécution du code après avoir créé une autorité de certification et deux certificats fils. \\
+\includegraphics[scale=0.5]{pics/tests.png}
+\includegraphics[height=10cm]{pics/folders.png}
+
+
+
+\section*{2. Gestion de certificats : }
+La PKI se créera ainsi : \\
+    D'abord, le service de délivrance de diplômes crée sa propre autorité de certification. \\
+    Ensuite, avec cette AC, il délivrera des certificats aux étudiants diplômés. \\
+    Enfin, les certificats sont sauvegardés dans une base de données, et peuvent être révoqués si certaines conditions ne sont pas respectées. \\
+\\
+Voici les fonctions du code source :
+
+
+    
+\subsection*{createKeyPair(type, bits) --> pkey :} 
+Génération d'une paire de clés publique/privée (pkey) de la classe \textbf{Pkey()} :\\
+Arguments :
+\begin{description}
+    \item[type (TYPE\_RSA or TYPE\_DSA)] : Le type de la clé. 
+    \item[bits (int >= 0)] : Longueur de la clé en bits.
+\end{description}
+
+
+\subsection*{createCa() --> None :} 
+Création d'un premier certificat racine de type \textbf{X509} :
+\begin{description}
+    \item[pkey] : Paire de clé privée/publique de type \textbf{RSA} et de 2048 bits.\\
+    On peut consulter la clé privée dans le fichier \textbf{'private/ca.key'}
+    \item[ca] : Certification Authority en anglais, est un certificat \textbf{X509} auto-signé, qui est dans notre cas, créé par les services de délivrance de diplômes à l'université Paris8. \\
+    Il est sauvegardé dans le fichier \textbf{'certs/ca.crt'}
+    \item[X509().get\_subject()] : Peut inclure les champs suivants :
+    \begin{description}
+        \item[C] : Deux lettres du code du pays (Ex : FR)
+        \item[ST] : Nom de l'état ou de la province
+        \item[L] : Location 
+        \item[O] : Organisation
+        \item[OU] : Unité d'Organisation
+        \item[CN] : Nom commun 
+    \end{description}
+    \item[Numéro serial] : Défini à 1 puisque c'est toujours le certificat racine. 
+    \item[Autorité émettrice] : Elle-même 
+    \item[Not before] : La date de début de validité.
+    \item[Not after] : La date de fin de validité.
+    \item[Signature] : La Par défaut : 'sha256'
+\end{description}
+
+    
+
+
+\subsection*{createCertRequest(pkey, certName) --> req :} 
+Création d'une demande de signature de certificat de type \textbf{X509Req()} et la return : \\
+Arguments :
+\begin{description}
+    \item[pkey] : La clé privée correspondant à la clé publique que le certificat doit être émis pour. 
+    \item[certName] : Le nom de l'étudiant diplômé, qui va lui être attribué par la méthode {\textbf{set\_subject()}}.
+\end{description}
+
+
+
+\subsection*{createCert(certName) --> None :} 
+\begin{description}
+    \item[certKey] : Génère une paire de clés pour le certificat qui sera sauvegardée par la suite dans un fichier \textbf{<certName>.key} dans le dossier 'PKI/private'
+    \item[req] : Génère une demande de Signature de Certificats au format PEM, elle est nécessaire pour fournir le sujet et la clé publique de celui-ci.   
+    \item[cert] : 
+    \item[Autorité Émettrice] : Récupérée à partir des fichiers sauvegardés (ca.crt et ca.key). 
+    \item[La clé publique] : Elle peut provenir d'un autre certificat, d'une CSR ou d'une clé privée. Dans notre cas, elle provient de la CSR crée.
+    \item[La clé privée] : Un fichier au format PEM contenant la clé qui sera utilisé pour signer ce certificat. Dans ce cas, c'est la clé de l'Autorité de Certification.
+    \item[Numéro serial] : Celui du dernier certificat créé + 1, on peut le consulter dans le fichier <PKI/serial>.
+    \item[Not before] : La date de début de validité.
+    \item[Not after] : La date de fin de validité.
+    \item[Signature] : Il sera signé par \textbf{caKey}, l'algorithme utilisé est 'sha256'  \\
+    \item[index.txt] : Les informations clé du certificat seront sauvegardées dans une base de données sous format txt nommé \textbf{index}
+\end{description}
+
+
+
+\subsection*{createPkcs12(certName) --> None :} 
+\begin{description}
+    \item[PKCS12] : C'est un fichier \textbf{'.pfx'} qui contient à la fois la clé privée et le certificat X. 509.
+    \item[Certificat racine] : On doit définir la chaîne de certificats CA dans l'objet PKCS12 par [set\_ca\_certificates([])]; Dans notre cas, on a qu'une seule autorité de certification [ca].
+    \item[Certificat] : On définit le certificat par [set\_certificate(cert)] et finalement la clé privée associée par [set\_privatekey(key)]
+    \item[pfxFile] : Export l'objet pkcs12 créé sous forme de chaîne de caractères et le sauvegarder dans un fichier \textbf{<certName>.pfx}
+\end{description}
+
+
+\subsection*{revokeCert(serial) --> None :} 
+Révoquer des certificats avec la classe \textbf{crypto.Revoked()} : 
+\begin{description}
+    \item[ca] : Il faut d'abord récupérer les informations du certificat qu'on voudrait révoquer.
+    \item[CRL()] : Récupérer la liste de révocation de certificats qui contient tous les certificats révoqués si elle existe déjà. Sinon la créer. \\
+    Puis y ajouter le nouveau certificat révoqué
+    \item[serial] : Le numéro de série est unique à chaque certificat, il nous permet donc de viser directement le bon à révoquer.
+    \item[set\_reason] : La raison de la révocation
+    \item[rev\_date] : La date de révocation doit être au format : '%Y%m%d%H%M%SZ'
+    \item[index.txt] : On a pas le droit de modifier les informations d'un certificat une fois sauvegardé dans la base de données, même si on vient de le révoquer. Il faut donc créer une autre db temporaire (index.tmp) pour ensuite les permuter. 
+    \item[dbTemp] : Ce fichier contient la base de données temporaire, on insère les données ainsi : 
+    \begin{itemize}
+        \item On parcourt la base de données originale 'index.txt' ligne par ligne pour vérifier le numéro de série de chaque certificat
+        \begin{itemize}
+            \item S'il est égal à celui qu'on cherche à révoquer, on vérifie son statut :
+            \begin{itemize}
+                \item S'il est valide : on lui modifie son statut de 'valid' à 'revoked', on lui mets la 'revocation date' et on le sauvegarde dans la bd temporaire.
+                \item S'il est révoqué : on informe l'utilisateur qu'il a déjà été révoqué et on le sauvegarde dans la bd temporaire.
+            \end{itemize}
+            \item Si ce n'est pas celui qu'on cherche, on sauvegarde la ligne et on passe à la suivante!
+        \end{itemize}  
+    \end{itemize} 
+\end{description}
+
+
+\subsection*{checkStatus(serial) --> None :} 
+Renvoyer à l'utilisateur l'état d'un certificat passé en argument
+
+
+\section*{3. Gestion de ligne de commandes : }
+Pour intéragir avec la ligne de commande, on utilise un module de python: \textbf{Argparse}. \\
+Il nous permet de passer des valeurs de variables et spécifier quelle fonction on désire exécuter. \\
+Dans la foncion \textbf{getArguments()}, on définit les arguments pour la gestion de certificats : {[--ca], [--student], [--pfx], [--revoke], [--crl], [--cn]}, leurs utilisation sont spécifiées avec <help=..> \\
+Puis, on spécifie quelle fonction est reliée à quel argument dans la fonction principale de notre programme : \textbf{main}.
+
+
+
+\section*{4. Gestion des erreurs : }
+On reçoit une erreur si : \\
+\begin{itemize}
+\item On essaie de créer ou révoquer un certificat fils sans autorité de certification : \\ 
+\includegraphics[scale=0.6]{pics/notExists.png}
+\\
+\item On essaie de créer un autre certificat auto-signé : \\
+\includegraphics[scale=0.6]{pics/Exists.png}
+\\
+\item On oublie de spécifier le nom du certificat ou on en spécifie pour la CA : \\
+\includegraphics[scale=0.55]{pics/arguments.png} 
+\\
+\item On demande la révocation ou l'état d'un certificat en spécifiant son nom au lieu du numéro de série : \\
+\includegraphics[scale=0.55]{pics/--s.png} 
+\end{itemize}
+
+
+
+
+\end{document}
