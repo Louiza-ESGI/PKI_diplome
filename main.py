@@ -135,12 +135,52 @@ def createCert(certName):
 
 
 
+def loadcertFile(certName):
+    with open(certs + '/' + certName + '.crt', 'r') as certFile:
+        cert = crypto.load_certificate(crypto.FILETYPE_PEM, certFile.read())
+    return cert
+
+
+
+#Create a pfx file from a given certificate and store it in files
+def create_pkcs12(certName):
+    #Load ca certificate
+    try:
+        caCert = loadCaFile()
+    except FileNotFoundError:
+        print("Certificate authority doesn't exist! \n")
+        exit()
+   
+    #Load certificate informations
+    try:
+        cert = loadcertFile(certName)
+    except FileNotFoundError:
+        print("Certificate <" +certName+ "> doesn't exist! \n")
+        exit()
+    
+    with open(private + '/' + certName + '.key', 'r') as keyFile:
+        key = crypto.load_privatekey(crypto.FILETYPE_PEM, keyFile.read())
+
+    #create a pkcs12 object
+    pkcs12 = crypto.PKCS12()
+    pkcs12.set_ca_certificates([caCert])
+    pkcs12.set_certificate(cert)
+    pkcs12.set_privatekey(key)
+
+    #store pfx to files
+    with open(certs + '/' + certName + '.pfx', 'wb') as pfxFile :
+        pfxFile.write(pkcs12.export())
+        print("\nPKCS12 file successfully generated and stored at PKI directory \n")
+
+
+
 #Define arguments required !
 def getArguments():
     parser = argparse.ArgumentParser()
     arg_group = parser.add_mutually_exclusive_group()
     parser.add_argument('--ca', help='Create a self signed certificate', action='store_true')
     parser.add_argument('--student', help='Create a certificate signed by the ca', action='store_true')
+    parser.add_argument('--pfx', help='Create a pfx file', action='store_true')
     parser.add_argument('--cn', help='certificate name')
 
     return parser.parse_args()
@@ -163,6 +203,12 @@ if __name__ == '__main__':
             parser.error("[--student] requires a certificate name, specify it with the command <--cn> \n")
 
         createCert(args.cn)
+
+    elif args.pfx:
+        if args.cn is None:
+            parser.error("[--pfx] requires a certificate name, specify it with the command <--cn> \n")
+
+        create_pkcs12(args.cn)
 
     else:
         parser.error("Argument requiered! \n")
