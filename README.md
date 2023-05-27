@@ -1,7 +1,12 @@
 # Description :
 Une simple infrastructure à clé publique (PKI) pour certification des diplômes. 
 
-Implémentée en python. La librairie OpenSSL est requise. 
+Implémentée en python, La librairie OpenSSL est requise.  pour l'installer :
+
+```
+pip install pyopenssl
+```
+
 
 # Usage :
 
