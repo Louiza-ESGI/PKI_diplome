@@ -239,6 +239,21 @@ def revokeCert(serial):
 
 
 
+#See the statut of a given certificate
+def checkStatus(serial) :
+    db = open('PKI/index.txt', 'r')
+    
+    for line in db :
+        if line.split()[1] == serial :
+            if line.split()[0] == 'Valid' :
+                print("Certificate named <", str(line.split()[2]), ">,  with serial number <", serial, "> is valid")
+                exit()
+            else :
+                print("Certificate named <", str(line.split()[2]), ">,  with serial number <", serial, "> is revoked, details in file 'PKI/index.txt'")
+                exit()
+
+
+
 #Define arguments required !
 def getArguments():
     parser = argparse.ArgumentParser()
@@ -247,6 +262,7 @@ def getArguments():
     parser.add_argument('--student', help='Create a certificate signed by the ca', action='store_true')
     parser.add_argument('--pfx', help='Create a pfx file', action='store_true')
     parser.add_argument('--revoke', help='Revoke a certificate', action='store_true')
+    parser.add_argument('--check_status', help='List of revokated certificates', action='store_true')
     parser.add_argument('--cn', help='certificate name')
     parser.add_argument('--s', help='serial number')
 
@@ -285,6 +301,15 @@ if __name__ == '__main__':
             parser.error("[--revoke] requires a serial number, specify it with the command <--s> \n")
 
         revoke_cert(args.s)
+
+    elif args.check_status:
+        if args.cn:
+            parser.error("[--check_status] doesn't require a certificate name, it requires a serial number, specify it with the command <--s> \n")
+
+        if args.s is None:
+            parser.error("[--check_status] requires a serial number, specify it with the command <--s> \n")
+
+        checkStatus(args.s)
 
     else:
         parser.error("Argument requiered! \n")
