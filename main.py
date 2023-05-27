@@ -1,8 +1,6 @@
 from OpenSSL import crypto
 import argparse 
 import os
-from datetime import datetime
-from shutil import copy
 
 
 #Directories we need to store pki informations
