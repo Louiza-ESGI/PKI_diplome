@@ -16,6 +16,16 @@ def createKeyPair(type, bits):
     return pkey 
 
 
+#Generate a certificate Signing Request (CSR)
+def createCertRequest(pkey, certName):  
+    req = crypto.X509Req()
+    req.get_subject()
+    req.get_subject().CN = certName
+    req.set_pubkey(pkey)
+    req.sign(pkey, 'sha256')
+    return req
+
+
 #Create a self signed certificate and store it in files
 def createCa():
     pkey = createKeyPair(crypto.TYPE_RSA, 2048)
@@ -61,11 +71,76 @@ def createCa():
     print("\nSelf signed certificate successfully created and stored at PKI directory \n")
 
 
+def loadCaFile():
+    with open(certs + '/ca.crt', 'r') as ca_file:
+        ca = crypto.load_certificate(crypto.FILETYPE_PEM, ca_file.read().encode("utf-8"))
+
+    return ca
+
+
+#Create certificates signed by the ca and store it in files
+def createCert(certName):
+    #Create the CSR
+    certKey = createKeyPair(crypto.TYPE_RSA, 2048)
+    req = createCertRequest(certKey, certName)
+
+    #Load ca Filermations :
+    try :
+        caCert = loadCaFile()
+    except FileNotFoundError:
+        print("Certificate authority doesn't exist! \n")
+        exit()
+    
+    with open(private + '/ca.key', 'r') as caKeyFile:
+            caKey = crypto.load_privatekey(crypto.FILETYPE_PEM, caKeyFile.read())
+
+    
+    #Create a serial number file
+    try:
+        with open(PKI + '/serial', 'r') as serialFile :
+            serial = int(serialFile.readline())
+    except FileNotFoundError:
+        serial = 1
+
+
+    #Sign the CSR
+    cert = crypto.X509()
+    cert.set_subject(req.get_subject())
+    cert.set_issuer(caCert.get_subject()) 
+    cert.set_pubkey(req.get_pubkey())
+    cert.set_serial_number(serial)
+    cert.gmtime_adj_notBefore(0)
+    cert.gmtime_adj_notAfter(365 * 24*60*60)
+    cert.sign(caKey, 'sha256')
+
+
+    #Store cert to files
+    with open(private + '/' + certName + '.key', 'w') as keyFile:
+        keyFile.write(crypto.dump_privatekey(crypto.FILETYPE_PEM, certKey).decode("utf-8"))
+
+    with open(certs + '/' + certName + '.crt', 'w') as certFile:
+        certFile.write(crypto.dump_certificate(crypto.FILETYPE_PEM, cert).decode("utf-8"))
+
+
+    print("\nCert named <" + certName + "> successfully created and stored at PKI directory \n")
+
+    #Update serial number
+    with open(PKI + '/serial', 'w') as serialFile:
+        serialFile.write(str(serial + 1))
+
+    #Create an index.txt file
+    with open(PKI + '/index.txt', 'a') as db:
+        index = 'Valid\t' + str(cert.get_serial_number()) + '\t\t' + certName + '\t\t' + str(cert.get_issuer().CN) + '\n'
+        db.write(index)
+
+
+
 #Define arguments required !
 def getArguments():
     parser = argparse.ArgumentParser()
     arg_group = parser.add_mutually_exclusive_group()
     parser.add_argument('--ca', help='Create a self signed certificate', action='store_true')
+    parser.add_argument('--student', help='Create a certificate signed by the ca', action='store_true')
     parser.add_argument('--cn', help='certificate name')
 
     return parser.parse_args()
@@ -82,6 +157,12 @@ if __name__ == '__main__':
             parser.error("[--ca] doesn't require a certificate name \n")
 
         createCa()
+
+    elif args.student:
+        if args.cn is None:
+            parser.error("[--student] requires a certificate name, specify it with the command <--cn> \n")
+
+        createCert(args.cn)
 
     else:
         parser.error("Argument requiered! \n")
