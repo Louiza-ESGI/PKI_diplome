@@ -1,6 +1,8 @@
 from OpenSSL import crypto
+from datetime import datetime
 import argparse 
 import os
+import shutil
 
 
 #Directories we need to store pki informations
@@ -143,7 +145,7 @@ def loadcertFile(certName):
 
 
 #Create a pfx file from a given certificate and store it in files
-def create_pkcs12(certName):
+def createPkcs12(certName):
     #Load ca certificate
     try:
         caCert = loadCaFile()
@@ -173,6 +175,69 @@ def create_pkcs12(certName):
         print("\nPKCS12 file successfully generated and stored at PKI directory \n")
 
 
+#Revoke a given certificate and update data base and crl file
+def revokeCert(serial):
+    #Load ca informations
+    try :
+        caCert = loadCaFile()
+    except FileNotFoundError:
+        print("Certificate authority doesn't exist! \n")
+        exit()
+    
+    with open(private + '/ca.key', 'r') as caKeyFile:
+            caKey = crypto.load_privatekey(crypto.FILETYPE_PEM, caKeyFile.read())
+
+    #create crl file
+    try:
+        with open(certs + '/crl.pem', 'r') as crlfile:
+            crl = crypto.load_crl(crypto.FILETYPE_PEM, crlfile.read())  
+    except FileNotFoundError:
+        crl = crypto.CRL()
+
+
+    # Revoke certificate
+    revoked = crypto.Revoked()
+    revoked.set_serial(serial.encode('utf-8'))
+    revoked.set_reason(None)
+    revDate = datetime.utcnow().strftime("%Y%m%d%H%M%SZ").encode('utf-8')
+    revoked.set_rev_date(revDate)
+    crl.add_revoked(revoked)
+    
+
+    #Open needed files
+    dbTemp = open(PKI + '/index.tmp', 'w') 
+    db = open(PKI + '/index.txt', 'r')
+    revokedCerts = open(PKI + '/rev.crl', 'w')
+
+    #Update database
+    for line in db :
+        if line.split()[1] == serial:
+            if line.split()[0] == 'Valid':
+                newline = 'Revoked\t' + str(serial) + '\t\t' + str(line.split()[2]) + '\t\t' +  str(line.split()[3]) + '\t\t' + 'rev time :' + str(revDate) + '\n'
+                print('Revoking cert (Serial: ' + str(serial) + ')')
+                dbTemp.write(newline)
+            else :
+                print("certificate (Serial: " + str(serial) + ") is already revoked!")
+                dbTemp.write(line)
+        
+        else :
+            dbTemp.write(line)
+
+    #Update crl file
+    with open(PKI + '/crl.pem', 'w') as crlFile :
+        newCrl = crl.export(caCert, caKey, crypto.FILETYPE_PEM, 365, b"sha256").decode("utf-8")
+        crlFile.write(newCrl)  
+        revokedCerts.write(newCrl)
+
+    #close open files  
+    dbTemp.close()
+    revokedCerts.close()
+
+    #copy temprary index content to original then delete it
+    shutil.copy('PKI/index.tmp', 'PKI/index.txt')
+    os.remove('PKI/index.tmp')
+
+
 
 #Define arguments required !
 def getArguments():
@@ -181,7 +246,9 @@ def getArguments():
     parser.add_argument('--ca', help='Create a self signed certificate', action='store_true')
     parser.add_argument('--student', help='Create a certificate signed by the ca', action='store_true')
     parser.add_argument('--pfx', help='Create a pfx file', action='store_true')
+    parser.add_argument('--revoke', help='Revoke a certificate', action='store_true')
     parser.add_argument('--cn', help='certificate name')
+    parser.add_argument('--s', help='serial number')
 
     return parser.parse_args()
 
@@ -208,7 +275,16 @@ if __name__ == '__main__':
         if args.cn is None:
             parser.error("[--pfx] requires a certificate name, specify it with the command <--cn> \n")
 
-        create_pkcs12(args.cn)
+        createPkcs12(args.cn)
+
+    elif args.revoke:
+        if args.cn:
+            parser.error("[--revoke] doesn't require a certificate name, it requires a serial number, specify it with the command <--s> \n")
+
+        if args.s is None:
+            parser.error("[--revoke] requires a serial number, specify it with the command <--s> \n")
+
+        revoke_cert(args.s)
 
     else:
         parser.error("Argument requiered! \n")
